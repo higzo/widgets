@@ -291,6 +291,7 @@ function begin(){
   go.hidden=true;$('land').style.opacity=0;start(1500);
 }
 function start(wait){
+  cond=null;marks.length=0; // forget the last ending, or it would end the new run at once
   D.age=0;D.help=D.touch=D.brk=D.end=D.rest=D.told=0;log.length=0;
   D.a.vx=-.35;D.a.vy=.3;D.b.vx=.4;D.b.vy=-.12;pour=.9;
   const w=setInterval(()=>{if(ac.state==='running'){clearInterval(w);rig.unhush(ac.currentTime+.02);t0=ac.currentTime+wait/1000-1.5;cond=Conductor(rig);
