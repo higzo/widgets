@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#170e39">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Sunset Shift</title>
+<style>
+*{box-sizing:border-box;touch-action:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;user-select:none}
+body,html,#game{margin:0;width:100%;height:100%;overflow:hidden;overscroll-behavior:none;background:#170e39;color:#fffae9}
+body{font-family:Arial,sans-serif}
+#game{--u:1px;position:fixed;inset:0;font-size:calc(16 * var(--u));isolation:isolate}
+[hidden]{display:none!important}
+#world,.screen{position:absolute;inset:0;width:100%;height:100%}
+canvas{display:block;image-rendering:pixelated}
+.screen{display:flex;align-items:center;flex-direction:column;pointer-events:none}
+button{border:0;color:inherit;background:none;padding:0;pointer-events:auto;cursor:pointer;display:flex;align-items:center;justify-content:center;position:relative;font:inherit}
+button:focus-visible{outline:3px dashed #fff;outline-offset:4px}
+button:active{transform:translateY(.18em)}
+.bar{position:absolute;top:calc(env(safe-area-inset-top,0px) + max(12px,1.25em));width:min(100%,68em);padding:0 1.25em;display:flex;justify-content:space-between;align-items:center}
+.tools{display:flex;gap:.55em;align-items:center}
+.icon{width:max(42px,2.85em);height:max(42px,2.85em);background:#23174ec9;border:2px solid #9884ca88;box-shadow:inset 0 -3px #160d3a,0 3px #13083366;border-radius:.7em}
+.icon canvas{width:1.48em;height:1.48em;min-width:21px;min-height:21px}
+.record,.numbers{display:flex;gap:.65em;align-items:center;text-shadow:0 2px #211036}
+.record>canvas{width:2em;height:2em}
+.stack{display:flex;flex-direction:column;align-items:flex-start;gap:.38em}
+.pix{filter:drop-shadow(0 .13em 0 #160d35aa);width:auto}
+#logo{position:absolute;width:min(94%,24.6em);height:auto;top:22.15%;transform:translateY(-50%);overflow:visible}
+#actions{position:absolute;top:81%;width:100%;display:flex;align-items:center;flex-direction:column;gap:1.38em}
+.primary{background:linear-gradient(#fff7a1 0 7%,#ffe554 7%,#ffbf23 92%,#ff991d 92%);border-radius:.72em;height:4.05em;width:min(77%,18em);box-shadow:0 0 0 .2em #210f37,0 .39em #de521e,0 .55em 0 .04em #211037,0 .8em 1.8em #ff4e2a55;gap:1em}
+.primary:active{transform:translateY(.27em);box-shadow:0 0 0 .2em #210f37,0 .28em #de521e}
+.primary .pix{filter:none}
+.primary .flag{height:1.38em;width:1.38em}
+.detail{display:flex;gap:.85em;align-items:center;justify-content:center}
+.detail i{background:#ff7976;width:.24em;height:.24em}
+.shade{background:#110930b8;display:flex;justify-content:center;pointer-events:auto}
+.panel{position:relative;display:flex;align-items:center;flex-direction:column;width:min(90%,23em);padding:2.05em 1.3em 1.8em;background:linear-gradient(#32205b,#160f35);border:.15em solid #8461ab;border-radius:1.15em;box-shadow:0 .4em #120929,0 1em 5em #0c0629aa;gap:1.45em}
+.panel .primary{width:93%;height:3.5em;margin:.4em 0 .38em}
+.row{display:flex;gap:1em;align-items:center;width:100%;font-size:max(15px,1em);line-height:1.35;color:#e2d9f6}
+.row b{display:block;color:#fffbea}
+.row canvas{width:2em;height:2em;flex-shrink:0}
+.flat{padding:.4em .4em}
+#hud .bar{align-items:flex-start}
+#hud .stack{padding-top:.25em;gap:.45em}
+#timer{position:absolute;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:.5em;margin-top:.28em}
+#track{position:relative;width:6.9em;background:#1b1040;border-radius:2px;height:.36em;overflow:hidden}
+#track div{background:#ffcc3d;width:0%;height:100%}
+#track:after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent 32%,#170932 32% 34%,transparent 34% 66%,#170932 66% 68%,transparent 68%)}
+#power{position:absolute;bottom:calc(env(safe-area-inset-bottom,0px) + 1.75em);display:flex;align-items:center;gap:.56em}
+#power>canvas:first-child{width:1.56em;height:1.56em}
+#fuel{display:flex;gap:.18em;transform:skew(-14deg);padding:.2em;background:#130d31;border-radius:.16em}
+#fuel i{display:block;width:1.6em;height:.62em;background:#483662}
+#fuel i.on{background:#ffce38;box-shadow:0 0 .4em #ff9c35}
+#fuel.boost i.on{background:#74fffe;box-shadow:0 0 .5em #44e6ff}
+#stage{position:absolute;top:16%;display:flex;flex-direction:column;align-items:center;gap:.75em;text-align:center;transition:opacity .25s}
+#toast{position:absolute;top:calc(env(safe-area-inset-top,0px) + 26%);display:flex;flex-direction:column;gap:.4em;align-items:center;transition:opacity .13s}
+#stage canvas,#toast canvas{filter:drop-shadow(0 3px #1a103f) drop-shadow(1px 0 #1a103f) drop-shadow(-1px -1px #1a103f)}
+#end .row{justify-content:space-between;padding:0 .5em}
+#pause .tools{gap:1em}
+#pausedInfo{font-size:max(16px,1em);color:#e1d4fc}
+@media(max-height:520px) and (orientation:landscape){.panel{font-size:1.28em;gap:.7em;padding:1em}.row{font-size:13px}.bar{padding:0 12px}.tools{gap:6px}#game .primary{min-height:32px}#actions{top:79%}}
+
+#hud .bar{top:calc(env(safe-area-inset-top,0px) + max(10px,1em))}
+#hold{border-color:#ebdfffbb;background:#271842;box-shadow:inset 0 -3px #12092f,0 2px 6px #15093266}
+#alert{position:absolute;top:calc(env(safe-area-inset-top,0px) + 5.3em);display:flex;align-items:center;justify-content:center;padding:.6em .95em;background:#28143bf2;border:2px solid #ffb443;border-radius:.6em;gap:.65em;box-shadow:0 .2em #39133899;white-space:nowrap}
+#alert>canvas{width:1.6em;height:1.6em}
+#alert .stack{gap:.34em}
+#status{display:flex;position:absolute;gap:.7em;align-items:center;top:calc(env(safe-area-inset-top,0px) + 4.4em);right:1.25em;flex-direction:column}
+#status>div{display:flex;align-items:center;gap:.24em}
+#status canvas.badge{height:1.55em;width:1.55em}
+#status .pix{filter:drop-shadow(1px 1px #140d33)}
+#power{bottom:calc(env(safe-area-inset-bottom,0px) + 1.42em)}
+#lanes{position:absolute;bottom:calc(env(safe-area-inset-bottom,0px) + 4.3em);display:flex;gap:.5em;align-items:center}
+#lanes>span{background:#130c30d9;height:1.46em;width:2.3em;display:grid;place-items:center;box-shadow:inset 0 -2px #8772aa;border-radius:.24em}
+#lanes .pix{filter:none}
+#lanes .chosen{background:#ffdb48;box-shadow:inset 0 -2px #fd8024}
+#lanes .danger{box-shadow:inset 0 0 0 2px #ff6637;background:#711731}
+#lanes .chosen.danger{background:#ff9a26;box-shadow:inset 0 0 0 2px #ffeec6}
+#pause .panel,#help .panel{gap:1em;max-height:94%;padding:1.45em 1.15em;overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
+#pause .panel *,#help .panel *{touch-action:pan-y;flex-shrink:0}
+#pause .panel .primary,#help .panel .primary{min-height:44px}
+#help .row>div{flex-shrink:1}
+#help .row{gap:.75em}
+#tune{width:100%;border-top:1px solid #967bba66;border-bottom:1px solid #967bba66;padding:.48em 0}
+#tune header{display:flex;align-items:center;justify-content:space-between;color:#ffc954}
+#tune header button{font-weight:bold;color:#ffb4cd;min-height:34px;padding:0 .4em;font-size:max(14px,.9em)}
+.setting{font-size:max(14px,.96em);display:flex;align-items:center;min-height:42px;justify-content:space-between;gap:4px}
+.setting button{font-size:1.45em;border:1px solid #78609a;border-radius:7px;background:#493373;height:36px;width:38px;line-height:1}
+.setting button:disabled{opacity:.38}
+.setting strong{width:4.45em;font-size:.98em;text-align:center;font-variant-numeric:tabular-nums;color:#ffe485}
+.setting label{flex:1}
+#tune small{display:block;font-size:max(12px,.8em);color:#ccbcde;margin:.45em 0}
+@media(max-height:700px){#pause .panel,#help .panel{gap:.68em;padding:1em}#pause .tools{gap:.8em}#tune{padding:.2em 0}.setting{min-height:39px}}
+@media(max-width:360px){#status{top:calc(env(safe-area-inset-top,0px) + 4.55em);right:1.2em;flex-direction:column}}
+</style>
+</head>
+<body>
+<main id="game">
+<canvas id="world" aria-label="Sunset Shift racing game"></canvas>
+<section class="screen" id="home">
+ <div class="bar">
+  <div class="record"><canvas data-icon="cup"></canvas><div class="stack"><span data-p="BEST" data-c="#ffce47" data-h=".68"></span><span id="best"></span></div></div>
+  <div class="tools"><button class="icon sound" aria-label="Mute sound"></button><button class="icon full" aria-label="Enter fullscreen"></button><button class="icon how" aria-label="How to play"></button></div>
+ </div>
+ <svg id="logo" viewBox="0 0 400 155" role="img" aria-label="Sunset Shift"></svg>
+ <div id="actions"><button class="primary" id="play" aria-label="Start run"><canvas class="flag" data-icon="flag"></canvas><span data-p="START RUN" data-c="#261331" data-h="1.32"></span></button>
+ <div class="detail"><span data-p="6 MINUTES" data-h=".72"></span><i></i><span data-p="3 STAGES" data-h=".72"></span></div></div>
+</section>
+<section class="screen" id="hud" hidden>
+ <div class="bar"><div class="stack"><span id="score"></span><span id="combo"></span></div><div id="timer"><span id="time"></span><div id="track"><div></div></div></div><button class="icon" id="hold" aria-label="Pause"></button></div>
+ <div id="status"><div id="guard" hidden aria-label="Shield ready"><canvas class="badge"></canvas></div><div id="attract" hidden><canvas class="badge"></canvas><span></span></div></div>
+ <div id="alert" role="status" hidden><canvas></canvas><div class="stack"><span id="risk"></span><span id="destination"></span></div></div>
+ <div id="lanes" aria-label="Current lane"><span></span><span></span><span></span></div>
+ <div id="stage"><span id="sector"></span><span id="zone"></span></div>
+ <div id="toast"><span id="event"></span></div>
+ <div id="power"><canvas data-icon="bolt"></canvas><div id="fuel"><i></i><i></i><i></i><i></i><i></i><i></i></div><span id="boost"></span></div>
+</section>
+<section class="screen shade" id="help" hidden><div class="panel">
+ <span data-p="HOW TO PLAY" data-h="1.33"></span>
+ <div class="row"><canvas data-icon="steer"></canvas><div><b>Swipe one lane at a time</b>Swipe or tap left or right. A late dodge earns a close-pass bonus.</div></div>
+ <div class="row"><canvas data-icon="cars"></canvas><div><b>Watch the blinkers</b>Amber lights signal a lane change. The warning shows which lane the car is entering.</div></div>
+ <div class="row"><canvas id="dangerIcon"></canvas><div><b>Avoid the marked lane</b>Watch for potholes and cans tossed from passing cars.</div></div>
+ <div class="row"><canvas data-icon="bolt"></canvas><div><b>6 bolts activate turbo</b>Smash through traffic and hazards for 5 seconds.</div></div>
+ <div class="row"><canvas id="shieldIcon"></canvas><div><b>Shield</b>Blocks one hit and protects your multiplier.</div></div>
+ <div class="row"><canvas id="magnetIcon"></canvas><div><b>Magnet</b>Pulls in bolts from all lanes for 10 seconds.</div></div>
+ <button class="primary" id="ok"><span data-p="GOT IT" data-h="1.15" data-c="#261331"></span></button>
+</div></section>
+<section class="screen shade" id="pause" hidden><div class="panel">
+ <span data-p="PAUSED" data-h="1.65"></span><div id="pausedInfo"></div>
+ <div class="tools"><button class="icon sound" aria-label="Mute sound"></button><button class="icon full" aria-label="Enter fullscreen"></button><button class="icon how" aria-label="How to play"></button></div>
+ <section id="tune" aria-label="Development settings">
+ <header><span data-p="DEV SETTINGS" data-c="#ffda54" data-h=".81"></span><button id="restore">Reset</button></header>
+ <div id="controls"></div><small>Changes apply on resume and last until you reload.</small>
+ </section>
+ <button class="primary" id="resume"><span data-p="RESUME" data-h="1.15" data-c="#261331"></span></button>
+ <button class="flat" id="quit"><span data-p="END RUN" data-h=".85" data-c="#fac0cf"></span></button>
+</div></section>
+<section class="screen shade" id="end" hidden><div class="panel">
+ <span id="result"></span><span id="total"></span><span id="personal"></span>
+ <div class="row">Close passes <b id="near"></b></div><div class="row">Turbo smashes <b id="smashes"></b></div><div class="row">Best multiplier <b id="multi"></b></div>
+ <button class="primary" id="again"><span data-p="PLAY AGAIN" data-h="1.15" data-c="#261331"></span></button>
+ <button class="flat" id="menu"><span data-p="MAIN MENU" data-h=".85"></span></button>
+</div></section>
+<div id="fullnote" role="status" hidden style="position:absolute;bottom:6%;left:50%;transform:translateX(-50%);background:#24133f;padding:14px;border:1px solid #ae8ac4;border-radius:10px;width:min(90%,370px);text-align:center;font-size:16px;pointer-events:none">Fullscreen is unavailable here. Try opening the game directly in your phone’s browser.</div>
+</main>
+<script src="type.js"></script>
+<script src="scene.js"></script>
+<script src="race.js"></script>
+<script src="effects.js"></script>
+<script src="music.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
