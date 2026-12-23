@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Two dots</title>
+<meta name="claude:search" content="A short one-time audio experience for a phone with headphones. A sand button crumbles under the thumb, then two dots float over black and white dunes as if in oil. Tilting the phone leans the ground; when the dots touch, the sand becomes a galaxy. Shaking parts them, stillness ends it. Where tilt is missing, dragging does the same. Also: interactive sound toy, tilt art, generative music.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta property="og:title" content="Two dots"><meta property="og:description" content="Put your headphones on.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Syne:wght@600;700&display=swap">
+<style>
+/* Black and white only, in every theme. */
+:root{color-scheme:dark}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;background:#000;color:#fff;overflow:hidden;overscroll-behavior:none;touch-action:none}
+body{font:500 16px/1.4 "DM Mono",ui-monospace,monospace;text-align:center;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#stage{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
+#land{position:fixed;inset:0;pointer-events:none;transition:opacity 1.2s;padding:0 24px}
+#land h1{position:absolute;left:0;right:0;top:34%;margin:0;font:700 clamp(40px,13vw,60px)/1.05 Syne,sans-serif}
+#land p{position:absolute;left:24px;right:24px;margin:0;text-shadow:0 0 4px #000,0 0 4px #000,0 0 8px #000,0 0 8px #000,0 0 16px #000,0 0 16px #000}
+#phones{top:calc(34% + clamp(54px,16vw,78px))}
+#how{top:calc(72% + 62px);font-size:15px}
+#go{position:fixed;left:50%;top:72%;width:220px;height:88px;margin:-44px 0 0 -110px;border:0;border-radius:44px;background:none;color:transparent;font-size:16px;cursor:pointer;touch-action:none}
+#go:focus-visible{outline:2px solid #fff;outline-offset:6px}
+#hint{position:fixed;left:24px;right:24px;bottom:calc(11% + env(safe-area-inset-bottom,0px));margin:0;pointer-events:none;opacity:0;transition:opacity 1.4s;text-shadow:0 0 4px #000,0 0 4px #000,0 0 8px #000,0 0 8px #000,0 0 16px #000,0 0 16px #000}
+#again{position:fixed;inset:0;width:100%;border:0;background:none;color:#a6a6a6;font:inherit;cursor:pointer;animation:in 2s}
+@keyframes in{from{opacity:0}}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body>
+<canvas id="stage" aria-hidden="true"></canvas>
+<div id="land"><h1>Two dots</h1><p id="phones">Best with headphones</p><p id="how">Hold, then let go</p></div>
+<button id="go">Start</button>
+<p id="hint" role="status"></p>
+<button id="again" hidden>Once more</button>
+<script>
+{
+const $=id=>document.getElementById(id), clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x)), mix=(a,b,t)=>a+(b-a)*t;
+const rng=s=>()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+
+/* ───────── TUNING: the numbers worth changing ───────── */
+const LOW=73.416,          // D2, the low bowed voice
+      HOLLOW=LOW*3,        // A3, a pure fifth above (plus an octave)
+      GRATE=42,            // cents each voice is out by when apart; each gives up its half
+      BPM_A=60, BPM_B=72, BPM=66, BEAT=60/BPM,
+      ANSWER=.17,          // once in time, B lands this long after A: one heartbeat made of two
+      SR=48000;
+
+/* ───────── RAW MATERIAL: noise, sand, drift, space, the two-note figure ───────── */
+const kits={};
+function kit(sr){
+  if(kits[sr])return kits[sr];
+  const R=rng(7), N=()=>R()*2-1;
+  const buf=(ch,sec,fn)=>{const b=new AudioBuffer({numberOfChannels:ch,length:Math.round(sec*sr),sampleRate:sr});for(let c=0;c<ch;c++)fn(b.getChannelData(c),c);return b};
+  const noise=buf(1,3,d=>{for(let i=0;i<d.length;i++)d[i]=N()});
+  // sand: thousands of separate tiny grains, a few of them big
+  const sand=buf(1,4,d=>{for(let g=0;g<5200;g++){let p=R()*d.length|0,a=.12+.88*R()**5,k=Math.exp(-1/(sr*(.0004+.0022*R()))),e=a;for(let i=0;i<sr*.008&&e>.002;i++){d[(p+i)%d.length]+=N()*e;e*=k}}});
+  // slow human drift, seamless loop
+  const drift=buf(1,8,d=>{const w=[...Array(26)].map((_,i)=>[i*2+1,R()*6.28,1/(1+i*.16)]);for(let i=0;i<d.length;i++){let s=0;for(const[f,p,a]of w)s+=a*Math.sin(6.28318*f*i/d.length+p);d[i]=s*.16}});
+  // endless room, darkening as it goes
+  const room=buf(2,6,d=>{let y=0;for(let i=0;i<d.length;i++){const t=i/sr,k=.55*Math.exp(-t*.9)+.05;y+=k*(N()-y);d[i]=t<.018?0:y*Math.exp(-t*1.05)*Math.min(1,(t-.018)*14)*(1-t/6)}});
+  // the two-note figure the others answer with
+  const fig=br=>buf(1,1.7,d=>{const at=[0,.34],f0=[LOW*2,LOW*3];let y=0;
+    for(let n=0;n<2;n++)for(let i=at[n]*sr|0;i<d.length;i++){const t=i/sr-at[n],e=Math.min(1,t/(br?.07:.018))*Math.exp(-t*(br?3.6:3))*Math.min(1,(1.7-at[n]-t)*9);let s=0;
+      const P=br?[1,.12,.1]:[1,.55,.42,.2,.16,.08];for(let h=0;h<P.length;h++)s+=P[h]*Math.sin(6.28318*f0[n]*(h+1)*t)*Math.exp(-t*h*1.3);
+      y+=.16*(N()-y);d[i]+=(s*.4+y*(br?.55:.12))*e}});
+  return kits[sr]={noise,sand,drift,room,fig:[fig(0),fig(1)]};
+}
+
+/* ───────── RIG: the instrument. Runs live or offline. only = 'a' | 'b' | 'w' | null for all ───────── */
+function Rig(c,out,only,log){
+  const K=kit(c.sampleRate), has=s=>!only||only===s, now0=c.currentTime;
+  const G=(v,...to)=>{const g=c.createGain();g.gain.value=v;to.forEach(d=>g.connect(d));return g};
+  const F=(type,f,q,to,gain=0)=>{const n=c.createBiquadFilter();n.type=type;n.frequency.value=f;n.Q.value=q;n.gain.value=gain;n.connect(to);return n};
+  const loop=(b,to,rate=1,off=0)=>{const s=c.createBufferSource();s.buffer=b;s.loop=true;s.playbackRate.value=rate;s.connect(to);s.start(now0,off);return s};
+  const osc=(type,f,to)=>{const o=c.createOscillator();o.type=type;o.frequency.value=f;o.connect(to);o.start(now0);return o};
+  const curve=k=>{const w=c.createWaveShaper(),a=new Float32Array(1025);for(let i=0;i<1025;i++){const x=i/512-1;a[i]=Math.tanh(x*k)/Math.tanh(k)}w.curve=a;return w};
+  const gate=G(1,out), room=c.createConvolver(), wet=G(2.6,gate); room.buffer=K.room; room.connect(wet);
+  const bus=()=>{const p=c.createStereoPanner();p.connect(gate);const send=G(0,room);p.connect(send);const b=G(1,p);return{in:b,pan:p.pan,send:send.gain}};
+  const V={}, set=(p,v,t,tau=.04)=>p.setTargetAtTime(v,t,tau);
+
+  if(has('a')){ // LOW: bowed, warm, full
+    const b=bus(), amp=G(0,b.in), sat=curve(1.8), lp=F('lowpass',400,.6,amp);
+    const p3=F('peaking',980,1.4,lp,4),p2=F('peaking',430,1.6,p3,6),p1=F('peaking',215,1.3,p2,5); sat.connect(p1);
+    const os=[osc('sawtooth',LOW,G(.3,sat)),osc('sawtooth',LOW*1.004,G(.2,sat)),osc('sawtooth',LOW*2,G(.13,sat))];
+    const vib=G(9);loop(K.drift,vib,.8);os.forEach(o=>vib.connect(o.detune));
+    const jit=G(0,amp.gain);loop(K.drift,jit,2.6,3);                       // stick and slip of the bow
+    const bow=G(0,amp);loop(K.noise,F('bandpass',1500,.7,bow));             // hair on string
+    const sand=G(0,b.in);loop(K.sand,F('bandpass',1300,.6,sand),.7);
+    V.a={b,amp:amp.gain,lp:lp.frequency,os,jit:jit.gain,bow:bow.gain,sand:sand.gain};
+  }
+  if(has('b')){ // HOLLOW: more air than note
+    const b=bus(), amp=G(0,b.in);
+    const os=[osc('sine',HOLLOW,G(.2,amp)),osc('sine',HOLLOW*2,G(.035,amp)),osc('sine',HOLLOW*3,G(.03,amp))];
+    const vib=G(14);loop(K.drift,vib,1.1,2);os.forEach(o=>vib.connect(o.detune));
+    const n1=F('bandpass',HOLLOW,16,G(3.2,amp)),n2=F('bandpass',HOLLOW*3,14,G(1.3,amp));loop(K.noise,n1);loop(K.noise,n2,1,1);
+    const air=G(0,amp);loop(K.noise,F('bandpass',2500,.5,air),1,.5);
+    const jit=G(0,amp.gain);loop(K.drift,jit,1.7,5);
+    const sand=G(0,b.in);loop(K.sand,F('bandpass',4600,.7,sand),1.15,1);
+    V.b={b,amp:amp.gain,os,n:[n1,n2],air:air.gain,jit:jit.gain,sand:sand.gain};
+  }
+  if(has('w')){V.w=bus();set(V.w.send,.5,now0,.001);
+    const d=bus();d.send.value=.12;const g=G(0,d.in);loop(K.sand,F('bandpass',2300,.4,G(1.1,g)),.9,2);loop(K.noise,F('bandpass',1100,.5,G(.16,g)),1,1);V.d={g:g.gain,pan:d.pan}} // the whole desert moving
+
+  // one-shots
+  const env=(g,t,v,at,dec)=>{g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+at);g.gain.setTargetAtTime(0,t+at,dec/4)};
+  const tone=(to,t,f0,f1,dec,v,type='sine',at=.004,drop=.05)=>{const g=G(0,to),o=c.createOscillator();o.type=type;o.frequency.setValueAtTime(f0,t);if(f1!==f0)o.frequency.setTargetAtTime(f1,t,drop);o.connect(g);env(g,t,v,at,dec);o.start(t);o.stop(t+at+dec*2)};
+  const puff=(to,t,b,type,f,q,dec,v,at=.003,off=0)=>{const g=G(0,to),s=c.createBufferSource();s.buffer=b;s.loop=true;s.connect(F(type,f,q,g));env(g,t,v,at,dec);s.start(t,off%2);s.stop(t+at+dec*2)};
+  const side=(to,x)=>{const p=c.createStereoPanner();p.pan.value=x;p.connect(to);return p};
+  let cur=0;
+
+  return{V,room,
+    apply(t,v){ // continuous controls: gain, pressure, cents, sand, pan for each, plus space w
+      if(V.a){const a=V.a;set(a.amp,v.aG*(.6-.22*v.w),t);set(a.jit,v.aG*(.1+.32*v.aP),t);set(a.lp,240+2500*v.aP**1.5,t);a.os.forEach(o=>set(o.detune,v.aC,t));set(a.bow,.03+.2*v.aP,t);set(a.sand,v.aS,t);set(a.b.pan,v.aX,t);set(a.b.send,v.w*.5,t)}
+      if(V.b){const b=V.b;set(b.amp,v.bG*1.25,t);set(b.jit,v.bG*.34,t);b.os.forEach(o=>set(o.detune,v.bC,t));b.n.forEach(n=>set(n.detune,v.bC,t));set(b.air,.05+.28*v.bP,t);set(b.sand,v.bS,t);set(b.b.pan,v.bX,t);set(b.b.send,v.w*.6,t)}
+    },
+    bed(t,v,x){if(V.d){set(V.d.g,v,t,.09);set(V.d.pan,clamp(x,-.8,.8),t,.1)}},
+    hush(t){set(gate.gain,0,t,.025)},
+    unhush(t){gate.gain.setValueAtTime(1,t)},
+    beatA(t,v,dub){log&&log.push({t,k:'a',v});if(!V.a||v<.01)return;const d=V.a.b.in;
+      tone(d,t,124,50,.3,v*.85);tone(d,t,250,112,.13,v*.3,'triangle');puff(d,t,K.noise,'lowpass',620,.7,.05,v*.5);puff(d,t+.01,K.sand,'highpass',900,.5,.16,v*.35,.004,t);
+      if(dub){tone(d,t+ANSWER,104,56,.2,v*.36);tone(d,t+ANSWER,210,120,.08,v*.12,'triangle')}},
+    beatB(t,v){log&&log.push({t,k:'b',v});if(!V.b||v<.01)return;const d=V.b.b.in;
+      tone(d,t,196,142,.17,v*.62,'sine',.008);tone(d,t,440,330,.09,v*.2,'sine',.006);puff(d,t,K.noise,'bandpass',480,3,.17,v*1.8,.012,t);puff(d,t,K.noise,'bandpass',2100,.8,.09,v*.22,.01,t);puff(d,t+.015,K.sand,'highpass',3800,.5,.2,v*.4,.006,t+1)},
+    // k 0 is the touch, 1..3 the flashes, each wider, brighter, longer
+    strike(t,k){log&&log.push({t,k:'k',v:k});const big=k?.36+.06*k:1.75,wide=k/3;
+      if(V.a){const d=curve(1.5),o=G(.8,V.a.b.in);d.connect(o);
+        tone(d,t,165,LOW,1.1+.3*k,.75*big,'sine',.002,.03);
+        for(let n=2;n<=6+k*2;n++)tone(side(d,(n%2?1:-1)*wide*.8),t,LOW*n*(1+n*n*.00035),LOW*n,(2.8+k*.4)/Math.sqrt(n),.3*big/n**.85,'sine',.002+n*.0006);
+        puff(d,t,K.noise,'lowpass',900+700*k,.5,.14,.7*big,.001)}
+      if(V.b){const d=V.b.b.in;for(const s of[-1,1]){const p=side(d,s*(.25+.75*wide)),q=t+(s>0?.006+.012*k:0);
+        [1,2,3,5].forEach((h,i)=>puff(p,q,K.noise,'bandpass',HOLLOW*h*(1+s*.002),18,1.9/(1+i*.4),2.1*big/(1+i),.006,i*.4+(s>0)));
+        tone(p,q,HOLLOW,HOLLOW,1.8,.1*big,'sine',.01);
+        puff(p,q,K.sand,'highpass',1200,.4,1.1+k*.45,.9*big,.002,s>0?1.3:.2);
+        puff(p,q,K.noise,'highpass',2600,.4,.22,.22*big,.001,s>0?1:0)}}},
+    other(t,br,oct,pan,g,seed){log&&log.push({t,k:'o',v:g,pan,seed,oct});if(!V.w)return;const s=c.createBufferSource(),e=G(g,side(V.w.in,pan));s.buffer=K.fig[br];s.playbackRate.value=oct;s.connect(e);s.start(t)}
+  };
+}
+
+
+/* ───────── CONDUCTOR: listens to the two dots and plays them ───────── */
+function Conductor(r){
+  const R=rng(Date.now()),S={mode:'apart',met:0,la:0,lb:0,c:0,w:0,sa:0,sb:0,o:0,A:BPM_A,B:BPM_B,nA:1e9,nB:1e9,t:0,T:0,ns:0,no:0,E:0,last:1e9};
+  const ease=(x,y,dt,tau)=>x+(y-x)*(1-Math.exp(-dt/tau));
+  S.step=(t,f)=>{
+    const dt=S.t?clamp(t-S.t,.001,.2):.02,H=t+.09;S.t=t;
+    if(f.a&&S.nA>1e8)S.nA=t+.05;if(f.b&&S.nB>1e8)S.nB=t+.3;
+    const fin=S.mode==='end';
+    S.la=ease(S.la,f.a,dt,.5);S.lb=ease(S.lb,f.b,dt,.8);S.c=ease(S.c,1-clamp(f.dn),dt,.18);S.sa=ease(S.sa,f.sa,dt,.1);S.sb=ease(S.sb,f.sb,dt,.1);
+    if(S.mode==='apart'&&f.touch){S.mode='hush';S.T=t+.85;r.hush(t)}
+    if(S.mode==='hush'&&S.T<H){r.unhush(S.T-.002);r.strike(S.T,0);S.mode='open';S.ns=1;S.no=S.T+4.6*BEAT;S.nA=S.T+BEAT;S.nB=S.nA+ANSWER;S.w=.6}
+    if(S.mode==='open'){
+      if(f.brk){S.mode='apart';S.met=1;S.o=0;r.strike(t+.01,1)}
+      else if(f.end){ // five beats, a held breath, and one last
+        S.mode='end';S.E=t;const n0=S.nA;for(let i=0;i<5;i++){const v=.8-.09*i;r.beatA(n0+i*BEAT,v,0);r.beatB(n0+i*BEAT+ANSWER,v)}
+        S.last=n0+7*BEAT;r.beatA(S.last,.62,0);r.beatB(S.last+ANSWER,.6);r.hush(S.last+2.2)}
+    }
+    if(S.mode==='open'){
+      if(S.ns<4&&S.T+S.ns*2*BEAT<H){r.strike(S.T+S.ns*2*BEAT,S.ns);S.ns++}
+      S.o=ease(S.o,t>S.T+4*BEAT?1-f.rest*.8:0,dt,3.5);S.w=ease(S.w,1,dt,2.5);
+      while(S.no<H){const oct=[.5,1,1,2,2,4][R()*6|0],a=R(),b=R(),g=R(),s=R(),j=R(),q=S.T+Math.ceil((S.no-S.T)/BEAT*2)/2*BEAT;
+        if(S.o>.04)r.other(mix(S.no,q,clamp(S.o*1.3-.25)),a<.5?1:0,oct,(b*2-1)*(.4+.6*S.o),mix(1,.4,S.o)*(.08+.16*g)*(oct>2?.4:oct===2?.7:1.1),s);
+        S.no+=(.03+.4*(1-S.o)**2)*(.4+1.2*j)}
+    }else S.w=ease(S.w,0,dt,fin?1.6:1.1);
+    // each gives up a little; once they have met, they keep the same time even apart
+    const lock=S.met||S.mode==='open'||fin?1:S.c**1.3;S.A=mix(BPM_A,BPM,lock);S.B=mix(BPM_B,BPM,lock);
+    const quiet=S.mode==='hush'||fin,op=S.mode==='open';
+    while(S.nA<H){if(S.nA<t-.05)S.nA=t+.01;if(!quiet&&S.la>.03)r.beatA(S.nA,Math.sqrt(S.la)*mix(.62,.85,S.c)*(op?.8:1),lock<.86);S.nA+=60/S.A}
+    while(S.nB<H){if(S.nB<t-.05)S.nB=t+.01;if(!quiet&&S.lb>.03)r.beatB(S.nB,Math.sqrt(S.lb)*mix(.58,.8,S.c)*(op?.8:1));
+      let n=S.nB+60/S.B;if(lock>.7){const g=S.nA+ANSWER,per=60/S.A;let d=(g-n)%per;if(d>per/2)d-=per;if(d<-per/2)d+=per;n+=d*clamp((lock-.7)*3,0,.9)}S.nB=n}
+    const n2=S.c**1.6,out=S.mode==='hush'?0:fin?Math.max(0,1-(t-S.E)/3.5):1,sour=op||fin?0:S.met?.2:1,k=fin?Math.max(0,1-(t-S.E)/6):1;
+    r.apply(t,{aG:out*S.la*(mix(.07,.44,n2)+S.sa*.14),aP:clamp(.12+S.sa*.45+n2*.3),aC:-GRATE*sour*(1-S.c),aS:(S.mode==='hush'?0:1)*S.la*k*(.04+S.sa*.65),aX:clamp(f.ax,-.75,.75),
+      bG:out*S.lb*(mix(.1,.52,n2)+S.sb*.16),bP:clamp(.25+S.sb*.5+n2*.2),bC:GRATE*sour*(1-S.c),bS:(S.mode==='hush'?0:1)*S.lb*k*(.04+S.sb*.75),bX:clamp(f.bx,-.75,.75),w:S.w});
+    r.bed(t,S.mode==='hush'?0:f.bed,f.bedX);return S};
+  return S;
+}
+
+/* ───────── LIVE AUDIO ───────── */
+let ac,rig,cond=null,taps,log=[];
+function wake(){
+  if(!ac){
+    try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
+    const C=window.AudioContext||window.webkitAudioContext;
+    try{ac=new C({latencyHint:'interactive',sampleRate:SR})}catch(e){ac=new C()}
+    const lim=ac.createDynamicsCompressor();lim.threshold.value=-6;lim.ratio.value=14;lim.attack.value=.002;lim.release.value=.18;lim.connect(ac.destination);
+    const pre=ac.createGain();pre.gain.value=.62;pre.connect(lim);rig=Rig(ac,pre,null,log);
+    taps=[0,1].map(()=>{const a=ac.createAnalyser();a.fftSize=1024;return a});rig.V.a.b.in.connect(taps[0]);rig.V.b.b.in.connect(taps[1]);setInterval(tick,25);
+  }
+  if(ac.state!=='running')ac.resume();
+}
+document.addEventListener('visibilitychange',()=>{if(!ac)return;if(document.hidden)ac.suspend();else{ac.resume();awake()}});
+let wl;const awake=async()=>{try{wl=await navigator.wakeLock.request('screen')}catch(e){}}; // nobody touches the screen, so keep it on
+
+/* ───────── LEANING THE GROUND: tilt and shake, or a finger where there is no tilt ───────── */
+const cv=$('stage');let W=1,H=1,ref=1,dpr=1,ex=.5,ey=1;
+const lean={x:0,y:0,on:0,bx:0,by:0,rx:0,ry:0,shake:0,rate:0,drag:null};
+function onTilt(e){if(e.beta===null||e.gamma===null)return;const D=Math.PI/180,b=e.beta*D,g=e.gamma*D;let x=Math.cos(b)*Math.sin(g),y=Math.sin(b);
+  const a=((screen.orientation&&screen.orientation.angle)||window.orientation||0)*D,c=Math.cos(a),s=Math.sin(a);[x,y]=[x*c+y*s,y*c-x*s];
+  if(!lean.on){lean.on=1;lean.bx=x;lean.by=y}lean.rx=x;lean.ry=y}
+let gv=[0,0,0],mT=0,prev=[0,0,0];
+function onMove(e){let a=e.acceleration,v;const n=performance.now(),dt=clamp((n-mT)/1000,.004,.05);mT=n;
+  if(a&&a.x!==null)v=[a.x,a.y,a.z];else{const q=e.accelerationIncludingGravity;if(!q||q.x===null)return;const p=[q.x,q.y,q.z];gv=gv.map((g,i)=>g+(p[i]-g)*.1);v=p.map((x,i)=>x-gv[i])}
+  // a shake is strong and changes direction; a bump or a quick tilt is not
+  const m=Math.hypot(...v),turn=v[0]*prev[0]+v[1]*prev[1]+v[2]*prev[2]<0;if(m>11){if(turn)lean.shake+=.34;prev=v}}
+function sensors(){addEventListener('deviceorientation',onTilt);addEventListener('devicemotion',onMove)}
+function askMotion(){
+  const O=window.DeviceOrientationEvent,M=window.DeviceMotionEvent;
+  if(M&&M.requestPermission||O&&O.requestPermission){const q=[M,O].filter(x=>x&&x.requestPermission).map(x=>x.requestPermission().catch(()=>0));Promise.all(q).then(sensors)}else sensors();
+}
+let dv=0,dl=[0,0,0];
+cv.addEventListener('pointerdown',e=>{if(lean.on||lean.drag)return;lean.drag={id:e.pointerId,x:e.clientX,y:e.clientY,dx:0,dy:0};dl=[e.clientX,e.clientY,performance.now()];try{cv.setPointerCapture(e.pointerId)}catch(_){}});
+cv.addEventListener('pointermove',e=>{const d=lean.drag;if(!d||d.id!==e.pointerId)return;d.dx=e.clientX-d.x;d.dy=e.clientY-d.y;
+  const n=performance.now(),vx=(e.clientX-dl[0])/Math.max(8,n-dl[2]);if(Math.abs(vx)>.9){if(vx*dv<0)lean.shake+=.3;dv=vx}dl=[e.clientX,e.clientY,n]});
+['pointerup','pointercancel'].forEach(n=>cv.addEventListener(n,e=>{if(lean.drag&&lean.drag.id===e.pointerId)lean.drag=null}));
+document.addEventListener('contextmenu',e=>e.preventDefault());document.addEventListener('touchmove',e=>e.preventDefault(),{passive:false});
+addEventListener('keydown',e=>{const k={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(k)keys[e.key]=k;if(e.key===' '&&stage==='play'){lean.shake=1.2;e.preventDefault()}});addEventListener('keyup',e=>delete keys[e.key]);
+const keys={};
+function leanStep(dt){
+  let x=0,y=0;if(lean.on){ // however they hold the phone becomes level, slowly
+    x=lean.rx-lean.bx;y=lean.ry-lean.by;const k=1-Math.exp(-dt/14);lean.bx+=x*k;lean.by+=y*k}
+  if(lean.drag){x+=lean.drag.dx/230;y+=lean.drag.dy/230}for(const k in keys){x+=keys[k][0]*.35;y+=keys[k][1]*.35}
+  const m=Math.hypot(x,y),M=.5;if(m>M){x*=M/m;y*=M/m}
+  const k=1-Math.exp(-dt/.16),ox=lean.x,oy=lean.y;lean.x+=(x-ox)*k;lean.y+=(y-oy)*k;
+  lean.rate+=(Math.hypot(lean.x-ox,lean.y-oy)/dt-lean.rate)*(1-Math.exp(-dt/.25));lean.shake*=Math.exp(-dt/.55)}
+
+/* ───────── DUNES AND OIL ───────── */
+// the same ground is written twice: here for the dots, and in the shader for the sand
+const hgt=(x,y)=>{const v=y*7.2+1.5*Math.sin(x*2.3+.6)+.8*Math.sin(x*4.7-y*1.9+2);return .62*Math.sin(v+.6*Math.sin(v))+.38*Math.sin(x*4.6+y*2.1+1.3*Math.sin(y*2.4))};
+const D={a:{x:-.17,y:-.5,vx:0,vy:0,tx:0,ty:0},b:{x:.17,y:-.5,vx:0,vy:0,tx:0,ty:0},help:0,d:1,touch:0,age:0,rest:0,brk:0,end:0,open:0};
+const ground=(x,y)=>{const mx=(D.a.x+D.b.x)/2,my=(D.a.y+D.b.y)/2;return hgt(x,y)*(1-.92*D.help*Math.exp(-((x-mx)**2+(y-my)**2)*3.2))};
+function float(dt,T){
+  const a=D.a,b=D.b,m=cond?cond.mode:'apart';D.age+=dt;let dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)||.001;dx/=d;dy/=d;
+  const met=cond&&cond.met,shy=1-clamp((D.age-(met?5:9))/(met?5:13)),pull=clamp((D.age-(met?9:24))/(met?22:30));D.help+=((m==='apart'?pull:D.help)-D.help)*Math.min(1,dt*2);
+  for(const[p,G,K,tau,lag,s]of[[a,1.75,.042,.95,.08,1],[b,1.0,.02,1.6,.55,-1]]){ // Low is heavy; Hollow is light and late
+    const k=1-Math.exp(-dt/lag);p.tx+=(lean.x-p.tx)*k;p.ty+=(lean.y-p.ty)*k;let fx=0,fy=0;
+    if(m==='apart'){
+      const e=.01;fx=p.tx*G-(ground(p.x+e,p.y)-ground(p.x-e,p.y))/(2*e)*K;fy=p.ty*G-(ground(p.x,p.y+e)-ground(p.x,p.y-e))/(2*e)*K;
+      fx+=.05*Math.sin(T*.43+s*2)+.03*Math.sin(T*.91*(1+s*.1));fy+=.05*Math.cos(T*.37+s)+.03*Math.sin(T*.77+s*3);
+      const f=D.help*.95-shy*1.3*Math.exp(-((d/.26)**2));fx+=s*dx*f;fy+=s*dy*f;
+      const o=s>0?b:a,c=3*Math.exp(-d*d*18);fx+=(o.vx-p.vx)*c*.5;fy+=(o.vy-p.vy)*c*.5; // oil drags one along with the other
+      const wx=ex-.12,wy=ey-.18;fx-=45*(Math.max(0,p.x-wx)-Math.max(0,-wx-p.x));fy-=45*(Math.max(0,p.y-wy)-Math.max(0,-wy-p.y));
+    }else{ // together: held close, turning round each other
+      const cx=(a.x+b.x)/2,cy=(a.y+b.y)/2,gx=m==='hush'?cx:lean.x*.35,gy=m==='hush'?cy:-.04+lean.y*.35,q=(d-.098)*26;
+      fx=(gx-cx)*1.3+s*dx*q-s*dy*(m==='open'?.32:.05);fy=(gy-cy)*1.3+s*dy*q+s*dx*(m==='open'?.32:.05);fx-=p.vx*3;fy-=p.vy*3}
+    p.vx+=(fx-p.vx/tau)*dt;p.vy+=(fy-p.vy/tau)*dt}
+  for(const p of[a,b]){p.x+=p.vx*dt;p.y+=p.vy*dt}
+  D.d=d;const rel=Math.hypot(a.vx-b.vx,a.vy-b.vy);
+  if(m==='apart'&&stage==='play'&&d<.112&&shy<.12){if(rel<.42+D.help)D.touch=1;else{const n=2.2*dt;a.vx+=dy*n;a.vy-=dx*n;b.vx-=dy*n;b.vy+=dx*n}} // too fast: they slide past
+  if(m==='open'){const o=ac.currentTime-cond.T;
+    if(lean.shake>1&&o>2){lean.shake=0;D.brk=1;D.age=0;D.help=0;D.rest=0;a.vx=-dx*1.5;a.vy=-dy*1.5;b.vx=dx*2.1;b.vy=dy*2.1;say('')}
+    else{if(o>9&&!D.told){D.told=1;say(lean.on?'Shake, or be still':'Drag fast side to side, or be still')}
+      if(o>12)D.rest=clamp(D.rest+(lean.rate<.07&&lean.shake<.2&&!lean.drag?dt/7:-dt/2));if(D.rest>.45)say('');if((D.rest>=1||o>75)&&!D.end){D.end=1;say('')}}}
+}
+let hintT;const say=(s,ms)=>{clearTimeout(hintT);if(s)$('hint').textContent=s;$('hint').style.opacity=s?1:0;if(ms)hintT=setTimeout(()=>say(''),ms)};
+
+let stage='land',t0=0; // land → play → done
+function tick(){
+  if(!ac||ac.state!=='running')return;const t=ac.currentTime+.03;
+  if(!cond){rig.apply(t,{aG:0,aP:0,aC:0,aS:0,aX:0,bG:0,bP:0,bC:0,bS:0,bX:0,w:0});rig.bed(t,stage==='play'?pour:0,0);return}
+  const p=t-t0,sp=q=>clamp(Math.hypot(q.vx,q.vy)/.5);
+  cond.step(t,{a:p>2.6?1:0,b:p>7.2?1:0,dn:(D.d-.11)/.75,touch:D.touch,brk:D.brk,end:D.end,rest:D.rest,sa:sp(D.a),sb:sp(D.b),ax:D.a.x/ex*.8,bx:D.b.x/ex*.8,
+    bed:Math.max(pour,clamp(lean.rate*.55)*(cond.mode==='open'?.35:.7),D.end?.35*Math.max(0,Math.sin(clamp((t-cond.E)/5.5)*3.14)):0),bedX:lean.x*1.4});
+  D.touch=D.brk=0;
+  if(cond.mode==='end'&&t>cond.last+3.4&&stage==='play'){stage='done';setTimeout(()=>{$('again').hidden=false},1500)}
+}
+
+/* ───────── THE START BUTTON IS SAND ───────── */
+const BN=17000,B={n:0,p:null,x:0,y:0,R:0,hold:0,free:0,left:0};let pour=0;
+function buildButton(){
+  const c=document.createElement('canvas'),w=220,h=88;c.width=w*2;c.height=h*2;const g2=c.getContext('2d');g2.scale(2,2);g2.fillStyle='#fff';g2.beginPath();g2.arc(44,44,44,1.571,4.712);g2.arc(w-44,44,44,-1.571,1.571);g2.fill();
+  g2.globalCompositeOperation='destination-out';g2.font='700 36px Syne,sans-serif';g2.textAlign='center';g2.textBaseline='middle';g2.fillText('Start',w/2,h/2+2);
+  const px=g2.getImageData(0,0,w*2,h*2).data,R=rng(5);B.p=new Float32Array(BN*8);let i=0,k=0;
+  while(i<BN&&k++<BN*4){const x=R()*w,y=R()*h;if(px[((y*2|0)*w*2+(x*2|0))*4+3]<128)continue;B.p.set([x-w/2,y-h/2,0,0,-1,R(),R(),R()],i*8);i++}B.n=B.left=i;
+}
+function buttonStep(dt,out){
+  if(!B.left)return;const p=B.p,cx=.0,cy=(.72-.5)*H/ref;
+  if(B.free)B.R+=430*dt;else if(B.hold)B.R=Math.min(230,Math.max(16,B.R)+78*dt);
+  let live=0;const Tn=performance.now()/1000;
+  for(let i=0;i<B.n;i++){const o=i*8;let l=p[o+4];if(l>=1)continue;live++;
+    if(l<0){const dx=p[o]-B.x,dy=p[o+1]-B.y,d=Math.hypot(dx,dy),e=d+p[o+5]*30+9*Math.sin(p[o]*.11+p[o+1]*.17)-B.R;
+      if(B.R>0&&e<0){l=0;const a=Math.atan2(dy,dx)+(p[o+6]-.5)*1.3,v=40+190*p[o+7]**2+(B.free?60:0);p[o+2]=Math.cos(a)*v;p[o+3]=Math.sin(a)*v}
+      else{const j=B.R>0&&e<26?(1-e/26)*1.6:0;out.push((p[o]+j*Math.sin(Tn*70+i))/ref+cx,(p[o+1]+j*Math.cos(Tn*83+i*2))/ref+cy,2.1*dpr,1,0);continue}}
+    l+=dt*(.32+.45*p[o+6]);p[o+4]=l;p[o+2]*=1-2.6*dt;p[o+3]=p[o+3]*(1-2.6*dt)+(150+120*p[o+5])*dt;p[o]+=p[o+2]*dt;p[o+1]+=p[o+3]*dt;
+    out.push(p[o]/ref+cx,p[o+1]/ref+cy,(1.2+p[o+5])*dpr,Math.min(1,(1-l)*1.5),0)}
+  B.left=live;
+}
+const go=$('go');
+go.addEventListener('pointerdown',e=>{if(stage!=='land')return;const r=go.getBoundingClientRect();B.x=e.clientX-r.left-r.width/2;B.y=e.clientY-r.top-r.height/2;B.hold=1;if(e.pointerType==='mouse')wake()});
+// phones only allow sound and tilt once the thumb lifts, so letting go is what begins it
+function begin(){
+  if(stage!=='land')return;stage='play';B.free=1;wake();askMotion();awake();
+  if(self===top&&matchMedia('(pointer:coarse)').matches)try{const f=document.documentElement.requestFullscreen;f&&f.call(document.documentElement,{navigationUI:'hide'}).then(()=>screen.orientation.lock('portrait')).catch(()=>{})}catch(e){}
+  go.hidden=true;$('land').style.opacity=0;start(1500);
+}
+function start(wait){
+  D.age=0;D.help=D.touch=D.brk=D.end=D.rest=D.told=0;log.length=0;
+  D.a.vx=-.35;D.a.vy=.3;D.b.vx=.4;D.b.vy=-.12;pour=.9;
+  const w=setInterval(()=>{if(ac.state==='running'){clearInterval(w);rig.unhush(ac.currentTime+.02);t0=ac.currentTime+wait/1000-1.5;cond=Conductor(rig);
+    setTimeout(()=>say(lean.on?'Tilt gently':'Drag gently to lean the ground',7000),wait+2600)}},60);
+}
+['touchend','mouseup','click'].forEach(n=>go.addEventListener(n,e=>{if(n==='touchend')e.preventDefault();begin()}));
+addEventListener('mouseup',()=>{if(B.hold&&stage==='land')begin()});
+$('again').onclick=()=>{$('again').hidden=true;stage='play';D.a.x=-.17;D.b.x=.17;D.a.y=D.b.y=-ey*.3;hist.forEach(h=>h.fill(0));awake();start(200)};
+
+/* ───────── SAND ───────── */
+const reduce=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const gl=cv.getContext('webgl',{alpha:false,antialias:false,powerPreference:'high-performance'});
+const HN=48,HR=30,TN=14,hist=[new Float32Array(HN),new Float32Array(HN)],trail=new Float32Array(TN*4).fill(9),marks=[];let hT=0,trT=0;
+const VS=`precision highp float;attribute vec4 s;attribute vec2 q;uniform vec2 ext,A,B,tl,fw;uniform vec4 L;uniform float ha[${HN}],hb[${HN}],hf,t,g,fl,dim,dpr,help,bury;uniform vec4 tr[${TN}];varying float al,ink;
+float HA(float d){float i=clamp(d*30.-hf,0.,${HN-2}.);int k=int(i);return mix(ha[k],ha[k+1],fract(i));}
+float HB(float d){float i=clamp(d*30.-hf,0.,${HN-2}.);int k=int(i);return mix(hb[k],hb[k+1],fract(i));}
+float hg(vec2 p){float v=p.y*7.2+1.5*sin(p.x*2.3+.6)+.8*sin(p.x*4.7-p.y*1.9+2.);vec2 m=p-(A+B)*.5;
+ return (.62*sin(v+.6*sin(v))+.38*sin(p.x*4.6+p.y*2.1+1.3*sin(p.y*2.4)))*(1.-.92*help*exp(-dot(m,m)*3.2))+.022*sin(v*8.+3.*sin(p.x*5.));}
+void main(){
+ // grains slip downhill as the ground leans
+ vec2 p=(fract(s.xy+fw*(.4+s.z))*2.-1.)*ext*1.14;
+ float h=hg(p);vec2 gr=vec2(hg(p+vec2(.012,0.))-h,hg(p+vec2(0.,.012))-h)/.012;
+ vec2 a=p-A,b=p-B;float da=length(a)+.001,db=length(b)+.001,ea=HA(da*1.25)/(1.+da*1.4),eb=HB(db*1.25)/(1.+db*1.4);
+ float ka=mix(30.,44.,L.z),kb=mix(62.,44.,L.z),ca=(L.x*.22+ea*2.)/(1.+da*3.),cb=(L.y*.22+eb*2.)/(1.+db*3.);
+ float phi=sin(da*ka-t*2.)*ca+sin(db*kb-t*2.4)*cb;vec2 gp=a/da*cos(da*ka-t*2.)*ca+b/db*cos(db*kb-t*2.4)*cb;
+ // furrows the two leave behind
+ float fur=0.,rim=0.;for(int i=0;i<${TN};i++){float w=1.-float(i)/${TN}.;vec2 u=p-tr[i].xy,v=p-tr[i].zw;float x=dot(u,u),y=dot(v,v);fur+=w*(exp(-x*1400.)+exp(-y*2600.));rim+=w*(exp(-x*420.)+exp(-y*800.));}
+ vec2 lit=vec2(-.62,-.5)+tl*1.1;float sh=clamp(.34-dot(gr,lit)*.13,0.,1.);
+ vec2 o1=p+tl*h*.05-phi*gp*.02+a/da*ea*.045+b/db*eb*.045;
+ float gb=.02+sh*sh*1.7+((ea+eb)*1.25+abs(phi)*.26)*(.25+sh)+rim*.10-fur*.5;
+ // stillness: the sand comes over them
+ float n1=exp(-da*da*22.)+exp(-db*db*22.);o1=mix(o1,(da<db?A:B)+(s.zw-.5)*.16*(1.-.3*s.x),bury*step(.45,n1)*.0+bury*clamp(n1-.35,0.,.6));gb+=bury*n1*.35;
+ float r=.05+pow(q.x,.72)*1.55,th=floor(s.w*2.)*3.14159+log(r+.06)*3.1+pow(abs(q.y*2.-1.),2.2)*sign(q.y-.5)*(1.35-.4*r)+.16*sin(r*11.+s.z*6.)+t*.16/(r+.22);
+ vec3 c=vec3(cos(th)*r,sin(th)*r,(s.z-.5)*.42*exp(-r*.8)+.07*sin(th*3.+r*8.));
+ float e1=HA(r*1.1)+HB(r*1.1);c.xy*=1.+e1*.06;c.z+=e1*.10*(s.z-.5);
+ float an=.976-tl.y*1.3,ct=cos(an),st=sin(an);c=vec3(c.x,c.y*ct-c.z*st,c.y*st+c.z*ct);
+ float ay=tl.x*1.3,c2=cos(ay),s2=sin(ay);c=vec3(c.x*c2+c.z*s2,c.y,c.z*c2-c.x*s2);c.xy=mat2(.878,.479,-.479,.878)*c.xy;
+ vec2 wp=(A+B)*.5+c.xy*mix(.34,.74,g)*1.75/(1.95+c.z);float wb=(.16+.75*exp(-r*2.2)+e1*1.1/(1.+r))*(.35+.95*(1.-abs(q.y*2.-1.)));
+ float m=smoothstep(s.z*.35,s.z*.35+.3,g);vec2 o=mix(o1,wp,m);al=clamp(mix(gb,wb,m),0.,1.)*dim;ink=smoothstep(.5,.6,fl);al=mix(al,min(1.,al*1.6+.1),ink);
+ gl_Position=vec4(o/ext*vec2(1.,-1.),0.,1.);gl_PointSize=dpr*(1.05+1.0*s.w*s.w+m*(1.-c.z)*.5);}`;
+const FS=`precision mediump float;varying float al,ink;void main(){vec2 d=gl_PointCoord-.5;if(dot(d,d)>.25)discard;gl_FragColor=vec4(vec3(1.-ink),al);}`;
+const VD=`attribute vec4 v;attribute float k;uniform vec2 ext;varying float al,kd;void main(){al=v.w;kd=k;gl_Position=vec4(v.xy/ext*vec2(1.,-1.),0.,1.);gl_PointSize=v.z;}`;
+// 0 full, 1 hollow, 2 glow, 3 shadow
+const FD=`precision mediump float;varying float al,kd;uniform float fl;void main(){float d=length(gl_PointCoord-.5)*2.;float f=1.-smoothstep(.84,1.,d),h=pow(max(0.,1.-d),2.6);
+ float a=kd<.5?f:kd<1.5?f*smoothstep(.62,.72,d):kd<2.5?h:1.-smoothstep(.25,1.,d);float ink=smoothstep(.5,.6,fl);gl_FragColor=vec4(kd>2.5?vec3(ink):vec3(1.-ink),a*al);}`;
+let prog,dots,sandN=66000,bq,bd;
+const prg=(v,f)=>{const p=gl.createProgram();for(const[t,s]of[[gl.VERTEX_SHADER,v],[gl.FRAGMENT_SHADER,f]]){const h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(h));gl.attachShader(p,h)}gl.linkProgram(p);const u={};for(let i=0,n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i<n;i++){const k=gl.getActiveUniform(p,i).name.replace('[0]','');u[k]=gl.getUniformLocation(p,k)}return{p,u}};
+function setup(){
+  prog=prg(VS,FS);dots=prg(VD,FD);const R=rng(3),d=new Float32Array(66000*6);for(let i=0;i<d.length;i++)d[i]=R();
+  bq=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,bq);gl.bufferData(gl.ARRAY_BUFFER,d,gl.STATIC_DRAW);bd=gl.createBuffer();gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA)}
+function size(){dpr=Math.min(2.5,devicePixelRatio||1);W=innerWidth;H=innerHeight;ref=Math.min(W,H*.75);ex=W/ref/2;ey=H/ref/2;cv.width=W*dpr;cv.height=H*dpr;gl&&gl.viewport(0,0,cv.width,cv.height);if(stage==='land'){D.a.y=D.b.y=-ey*.5}}
+addEventListener('resize',size);size();buildButton();document.fonts&&document.fonts.load('700 36px Syne').then(()=>{if(!B.R)buildButton()}).catch(()=>{});
+if(gl){setup();cv.addEventListener('webglcontextlost',e=>e.preventDefault());cv.addEventListener('webglcontextrestored',setup)}
+
+const td=new Float32Array(1024),rms=a=>{a.getFloatTimeDomainData(td);let s=0;for(let i=0;i<1024;i++)s+=td[i]*td[i];return Math.sqrt(s/1024)};
+let g=0,last=0,dim=.75,lv=[0,0],fwx=0,fwy=0,slow=0,visA=1,visB=1,out=new Float32Array(1);
+function draw(ms){
+  requestAnimationFrame(draw);const raw=(ms-last)/1000,dt=clamp(raw||.016,.001,.05);last=ms;const T=ms/1000;
+  if(raw<.2){slow+=(raw-slow)*.03;if(slow>.026&&sandN>30000&&!twoDots.full&&stage!=='land'){sandN-=6000;slow=.016}} // older phones get fewer grains, not a slower film
+  const now=ac?ac.currentTime-Math.min(ac.outputLatency||ac.baseLatency||0,.25):0,mode=cond?cond.mode:'';
+  leanStep(dt);if(stage!=='land'){for(let i=0,n=Math.ceil(dt/.017);i<n;i++)float(dt/n,T);pour=Math.max(0,pour-dt*.42)}
+  fwx=(fwx+lean.x*dt*.035)%1;fwy=(fwy+lean.y*dt*.035)%1;
+  const p=cond?ac.currentTime-t0:0,fin=mode==='end'?now-cond.E:0,hush=mode==='hush'||mode==='end'&&now>cond.last+.35||stage==='done';
+  let ta=1,tb=1;if(stage==='land')ta=tb=.85+.15*Math.sin(T*1.6);else{tb=p>7?1:.28;if(fin)ta=tb=clamp(1-(fin-1)/4.6)}
+  visA+=(ta-visA)*Math.min(1,dt*3);visB+=(tb-visB)*Math.min(1,dt*3);const bury=Math.max(D.rest*.35,fin?clamp(fin/5):0);
+  while(log.length&&log[0].t<=now){const e=log.shift();marks.push({...e,T});if(!reduce&&(e.k==='a'||e.k==='k'))try{navigator.vibrate&&navigator.vibrate(e.k==='k'?(e.v?45:90):14)}catch(_){}}
+  log.sort((a,b)=>a.t-b.t);while(marks.length&&T-marks[0].T>3.2)marks.shift();
+  let fl=0;for(const m of marks)if(m.k==='k'){const a=T-m.T;fl=Math.max(fl,(m.v?.5+.1*m.v:1)*(a<.07?1:Math.exp(-(a-.07)*(m.v?5.5:2.6))))}if(reduce)fl*=.25;
+  const gt=mode==='open'?cond.w*(1-D.rest*.35):0;g+=(gt-g)*(1-Math.exp(-dt*(gt>g?5:fin?1.1:2.4)));
+  dim+=((hush?0:stage==='land'?.75:1)-dim)*(1-Math.exp(-dt*(mode==='hush'?16:hush?2.2:mode==='open'?30:2)));
+  if(taps&&T-hT>1/HR){if(T-hT>.5)hT=T;hT=Math.max(hT+1/HR,T-.06);for(let i=0;i<2;i++){hist[i].copyWithin(1,0,HN-1);hist[i][0]=lv[i]=Math.tanh(rms(taps[i])*(i?3.6:2.6))}}
+  const A=D.a,Q=D.b;if(T-trT>.17){trT=T;trail.copyWithin(4,0,TN*4-4);trail.set([A.x,A.y,Q.x,Q.y])}
+  if(!gl||gl.isContextLost())return;
+  gl.clearColor(fl,fl,fl,1);gl.clear(gl.COLOR_BUFFER_BIT);gl.useProgram(prog.p);const u=prog.u,f=(k,v)=>gl.uniform1f(u[k],v);
+  gl.uniform2f(u.ext,ex,ey);gl.uniform2f(u.A,A.x,A.y);gl.uniform2f(u.B,Q.x,Q.y);gl.uniform2f(u.tl,lean.x,lean.y);gl.uniform2f(u.fw,fwx+1,fwy+1);gl.uniform4f(u.L,visA*(1-bury),visB*(1-bury),cond?cond.c:0,0);
+  gl.uniform1fv(u.ha,hist[0]);gl.uniform1fv(u.hb,hist[1]);gl.uniform4fv(u.tr,trail);f('hf',clamp((T-hT)*HR));f('t',reduce?T*.3:T);f('g',g);f('fl',fl);f('dim',dim);f('dpr',dpr);f('help',D.help);f('bury',bury);
+  const at=(p,n,k,st,o)=>{const l=gl.getAttribLocation(p,n);gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,k,gl.FLOAT,false,st,o)};
+  gl.bindBuffer(gl.ARRAY_BUFFER,bq);at(prog.p,'s',4,24,0);at(prog.p,'q',2,24,16);gl.drawArrays(gl.POINTS,0,sandN);
+  const E=[],sz=ref*dpr,cx=(A.x+Q.x)/2,cy=(A.y+Q.y)/2;
+  for(const m of marks)if(m.k==='o'){const a=T-m.T,ang=m.seed*62.8,rr=.2+((m.seed*97.3)%1)*1.05,x=cx+(m.pan*.55+Math.cos(ang)*.5)*rr,y=cy+Math.sin(ang)*rr*1.15,s=.016/Math.sqrt(m.oct),o=ang*3.7,b=Math.min(1,m.v*9);
+    const e1=Math.min(1,a*30)*Math.exp(-a*2.1)*b,e2=a<.34/m.oct?0:Math.exp(-(a-.34/m.oct)*2.1)*b,ox=Math.cos(o)*s*1.1,oy=Math.sin(o)*s*1.1;E.push(x-ox,y-oy,s*sz,e1,0,x+ox,y+oy,s*sz,e2,1,x,y,s*sz*7,(e1+e2)*.22,2)}
+  // floating in oil: a shadow on the ground, further off when the ground is low
+  const lift=q=>.03+.02*(1-hgt(q.x,q.y)),sh=(1-g)*dim*(1-bury);
+  for(const[q,v]of[[A,visA],[Q,visB]]){const l=lift(q);E.push(q.x+l*(1+lean.x),q.y+l*(1+lean.y),.13*sz,.85*v*sh,3)}
+  E.push(A.x,A.y,.34*sz*(.7+lv[0]),visA*(.12+lv[0]*.4),2,Q.x,Q.y,.34*sz*(.7+lv[1]),visB*(.12+lv[1]*.4),2,A.x,A.y,.074*sz*(1+lv[0]*.1),visA,0,Q.x,Q.y,.074*sz*(1+lv[1]*.1),visB,1);
+  buttonStep(dt,E);
+  if(out.length<E.length)out=new Float32Array(E.length+4000);out.set(E);
+  gl.useProgram(dots.p);gl.uniform2f(dots.u.ext,ex,ey);gl.uniform1f(dots.u.fl,fl);gl.bindBuffer(gl.ARRAY_BUFFER,bd);gl.bufferData(gl.ARRAY_BUFFER,out.subarray(0,E.length),gl.DYNAMIC_DRAW);at(dots.p,'v',4,20,0);at(dots.p,'k',1,20,16);gl.drawArrays(gl.POINTS,0,E.length/5);
+}
+requestAnimationFrame(draw);
+window.twoDots={float,Rig,Conductor,set stage(v){stage=v},D,lean,B,get s(){return{stage,mode:cond&&cond.mode,met:cond&&cond.met,t:ac&&ac.currentTime,p:cond&&ac.currentTime-t0,bpm:cond&&[cond.A,cond.B],n:sandN,dim}}};
+}
+</script></body></html>
